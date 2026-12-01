@@ -10,7 +10,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Build
@@ -30,13 +33,28 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * Foreground microphone service that records speakerphone audio in 5-second rolling
- * 16 kHz mono WAV chunks completely in memory.
+ * Foreground microphone service capturing 16 kHz mono PCM16 into a 3-second sliding window
+ * (1-second hop) completely in memory on Dispatchers.IO. Handles read errors and audio focus loss.
  */
 class LiveListenService : Service() {
 
   private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private var recordingJob: Job? = null
+  private var audioFocusRequest: AudioFocusRequest? = null
+  private var audioManager: AudioManager? = null
+
+  private val focusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+    val app = application as? VoiceGuardApp ?: return@OnAudioFocusChangeListener
+    when (focusChange) {
+      AudioManager.AUDIOFOCUS_LOSS,
+      AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+        app.container.sessionCoordinator.onAudioFocusLost()
+      }
+      AudioManager.AUDIOFOCUS_GAIN -> {
+        app.container.sessionCoordinator.onAudioFocusRestored()
+      }
+    }
+  }
 
   override fun onBind(intent: Intent?): IBinder? = null
 
@@ -66,11 +84,47 @@ class LiveListenService : Service() {
       startForeground(NOTIFICATION_ID, notification)
     }
 
-    startChunkedRecording()
+    requestAudioFocus()
+    startSlidingWindowRecording()
     return START_STICKY
   }
 
-  private fun startChunkedRecording() {
+  private fun requestAudioFocus() {
+    val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    audioManager = am
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+        .setAudioAttributes(
+          AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
+        )
+        .setOnAudioFocusChangeListener(focusListener)
+        .build()
+      audioFocusRequest = req
+      am.requestAudioFocus(req)
+    } else {
+      @Suppress("DEPRECATION")
+      am.requestAudioFocus(
+        focusListener,
+        AudioManager.STREAM_VOICE_CALL,
+        AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+      )
+    }
+  }
+
+  private fun abandonAudioFocus() {
+    val am = audioManager ?: return
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      audioFocusRequest?.let { am.abandonAudioFocusRequest(it) }
+    } else {
+      @Suppress("DEPRECATION")
+      am.abandonAudioFocus(focusListener)
+    }
+  }
+
+  private fun startSlidingWindowRecording() {
     if (recordingJob?.isActive == true) return
     val app = application as VoiceGuardApp
     val coordinator = app.container.sessionCoordinator
@@ -98,36 +152,34 @@ class LiveListenService : Service() {
       }
 
       val readBuffer = ShortArray(2048)
-      val chunkBuffer = ShortArray(WavEncoder.CHUNK_SAMPLE_COUNT)
-      var chunkOffset = 0
+      val slidingBuffer = SlidingWindowBuffer(
+        windowSamples = WavEncoder.STREAM_WINDOW_SAMPLES,
+        hopSamples = WavEncoder.STREAM_HOP_SAMPLES
+      )
+      var consecutiveReadErrors = 0
 
       try {
         recorder.startRecording()
         while (isActive) {
           val read = recorder.read(readBuffer, 0, readBuffer.size)
           if (read > 0) {
-            var srcOffset = 0
-            while (srcOffset < read) {
-              val remainingInChunk = chunkBuffer.size - chunkOffset
-              val toCopy = minOf(remainingInChunk, read - srcOffset)
-              readBuffer.copyInto(
-                destination = chunkBuffer,
-                destinationOffset = chunkOffset,
-                startIndex = srcOffset,
-                endIndex = srcOffset + toCopy
-              )
-              chunkOffset += toCopy
-              srcOffset += toCopy
-
-              if (chunkOffset >= chunkBuffer.size) {
-                val wavBytes = WavEncoder.encodePcm16MonoWav(chunkBuffer, WavEncoder.SAMPLE_RATE_HZ)
-                chunkOffset = 0
-                coordinator.onLiveWavChunkCaptured(wavBytes)
-              }
+            consecutiveReadErrors = 0
+            val slice = if (read == readBuffer.size) readBuffer else readBuffer.copyOfRange(0, read)
+            slidingBuffer.append(slice) { windowPcm ->
+              coordinator.onLivePcmWindowCaptured(windowPcm)
+            }
+          } else if (read < 0) {
+            consecutiveReadErrors += 1
+            if (consecutiveReadErrors >= 5) {
+              coordinator.onAudioCaptureError("Microphone read failed (error code $read).")
+              break
             }
           }
         }
+      } catch (sec: SecurityException) {
+        coordinator.onAudioCaptureError("Microphone permission revoked: ${sec.message}")
       } finally {
+        slidingBuffer.reset()
         runCatching { recorder.stop() }
         runCatching { recorder.release() }
       }
@@ -136,6 +188,7 @@ class LiveListenService : Service() {
 
   override fun onDestroy() {
     recordingJob?.cancel()
+    abandonAudioFocus()
     serviceScope.cancel()
     super.onDestroy()
   }
@@ -173,7 +226,7 @@ class LiveListenService : Service() {
 
     return NotificationCompat.Builder(this, CHANNEL_ID)
       .setContentTitle("VoiceGuard Live Listen Active")
-      .setContentText("Analyzing 5-second speakerphone audio chunks in memory")
+      .setContentText("Streaming 3s speakerphone windows (1s hop) in memory")
       .setSmallIcon(android.R.drawable.ic_btn_speak_now)
       .setOngoing(true)
       .setContentIntent(openAppIntent)

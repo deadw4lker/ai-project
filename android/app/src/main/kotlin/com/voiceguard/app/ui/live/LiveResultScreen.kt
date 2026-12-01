@@ -26,6 +26,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -46,6 +47,9 @@ data class LiveResultUiState(
   val riskLevel: RiskLevel = RiskLevel.LOW,
   val overallPercent: Int = 0,
   val voiceConfidenceLabel: String = "Ready — awaiting audio",
+  val inferenceModeLabel: String = "on-device only",
+  val isSpeechDetected: Boolean = true,
+  val sustainedAlertActive: Boolean = false,
   val keywordPercent: Int = 0,
   val transcript: String = "",
   val matchedKeywords: List<String> = emptyList(),
@@ -89,10 +93,52 @@ fun LiveResultScreen(
         )
       }
       Text(
-        text = "${state.durationSeconds}s • ${state.chunksProcessed} chunks",
+        text = "${state.durationSeconds}s • ${state.chunksProcessed} windows",
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.primary
       )
+    }
+
+    Row(
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        shape = MaterialTheme.shapes.small
+      ) {
+        Text(
+          text = "Mode: ${state.inferenceModeLabel}",
+          modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+          style = MaterialTheme.typography.labelSmall
+        )
+      }
+      if (state.isListening && !state.isSpeechDetected) {
+        Surface(
+          color = MaterialTheme.colorScheme.secondaryContainer,
+          shape = MaterialTheme.shapes.small
+        ) {
+          Text(
+            text = "Listening... no speech detected",
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.labelSmall
+          )
+        }
+      }
+      if (state.sustainedAlertActive) {
+        Surface(
+          color = MaterialTheme.colorScheme.errorContainer,
+          shape = MaterialTheme.shapes.small
+        ) {
+          Text(
+            text = "Sustained High Risk (3s+)",
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onErrorContainer,
+            fontWeight = FontWeight.Bold
+          )
+        }
+      }
     }
 
     if (state.isAnalyzingFile) {

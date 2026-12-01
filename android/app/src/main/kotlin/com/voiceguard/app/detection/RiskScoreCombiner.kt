@@ -13,19 +13,24 @@ data class CombinedRiskResult(
 )
 
 /**
- * Combines deepfake voice probability [0, 0.99] and scam keyword score [0, 0.99]
+ * Combines deepfake voice probability [0, 0.99], scam keyword score [0, 0.99],
+ * and optional pre-answer call signals (unknownCaller, callerReputationScore)
  * into an overall scam risk assessment. Never claims 100% certainty.
  */
 object RiskScoreCombiner {
 
   private const val VOICE_WEIGHT = 0.60
   private const val KEYWORD_WEIGHT = 0.40
+  private const val UNKNOWN_CALLER_WEAK_BUMP = 0.15
 
   fun combine(
     aiVoiceProbability: Double?,
-    keywordScore: Double
+    keywordScore: Double,
+    unknownCaller: Boolean = false,
+    callerReputationScore: Double = 0.0
   ): CombinedRiskResult {
     val safeKeyword = keywordScore.coerceIn(0.0, 0.99)
+    val safeReputation = callerReputationScore.coerceIn(0.0, 0.99)
     val keywordPct = (safeKeyword * 100).roundToInt().coerceIn(0, 99)
 
     val safeVoice = aiVoiceProbability?.coerceIn(0.0, 0.99)
@@ -40,22 +45,33 @@ object RiskScoreCombiner {
       }
     }
 
-    val rawCombined = if (safeVoice == null) {
+    val baseCombined = if (safeVoice == null) {
       safeKeyword
     } else {
       val weighted = VOICE_WEIGHT * safeVoice + KEYWORD_WEIGHT * safeKeyword
-      // Synergy boost when both synthetic voice and scam phrases appear together
       val synergyBoost = if (safeVoice >= 0.40 && safeKeyword >= 0.30) {
         0.15 * minOf(safeVoice, safeKeyword)
       } else {
         0.0
       }
-      // Strong single-signal safeguard so an explicit "digital arrest + OTP" script
-      // or a 90% synthetic voice isn't overly suppressed when the other signal is quiet.
       val singleSignalFloor = max(safeVoice * 0.80, safeKeyword * 0.85)
       max(weighted + synergyBoost, singleSignalFloor)
     }
 
+    // Unknown caller alone stays informational (max 0.15); reputation + unknown escalates.
+    val preAnswerScore = when {
+      safeReputation > 0.0 -> {
+        val unknownBoost = if (unknownCaller) 0.10 else 0.0
+        (safeReputation * 0.90 + unknownBoost).coerceIn(0.0, 0.99)
+      }
+      unknownCaller -> UNKNOWN_CALLER_WEAK_BUMP
+      else -> 0.0
+    }
+
+    val rawCombined = max(
+      baseCombined + if (safeReputation > 0.0) safeReputation * 0.15 else 0.0,
+      preAnswerScore
+    )
     val overallScore = rawCombined.coerceIn(0.0, 0.99)
     val overallPercent = (overallScore * 100).roundToInt().coerceIn(0, 99)
 

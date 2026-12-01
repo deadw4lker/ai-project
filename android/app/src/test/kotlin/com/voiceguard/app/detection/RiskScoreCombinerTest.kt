@@ -46,4 +46,25 @@ class RiskScoreCombinerTest {
     val combined = RiskScoreCombiner.combine(aiVoiceProbability = 0.55, keywordScore = 0.60)
     assertTrue(combined.overallScore > voiceOnly.overallScore)
   }
+
+  @Test
+  fun unknownCallerAloneStaysLowAndReportedReputationEscalatesCappedAt99() {
+    val unknownOnly = RiskScoreCombiner.combine(
+      aiVoiceProbability = null,
+      keywordScore = 0.0,
+      unknownCaller = true,
+      callerReputationScore = 0.0
+    )
+    assertEquals(RiskLevel.LOW, unknownOnly.riskLevel)
+    assertTrue(unknownOnly.overallPercent < 35)
+
+    val reportedUnknown = RiskScoreCombiner.combine(
+      aiVoiceProbability = null,
+      keywordScore = 0.0,
+      unknownCaller = true,
+      callerReputationScore = 0.99
+    )
+    assertEquals(RiskLevel.HIGH, reportedUnknown.riskLevel)
+    assertTrue(reportedUnknown.overallPercent <= 99)
+  }
 }

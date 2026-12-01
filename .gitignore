@@ -11,13 +11,15 @@ android/**/build/
 android/.idea/
 android/*.iml
 
-# Python
+# Python & ONNX model weights (too large for GitHub)
 __pycache__/
 *.py[cod]
 .pytest_cache/
 .venv/
 venv/
 *.egg-info/
+models/
+*.onnx
 
 # OS / Editor
 .DS_Store

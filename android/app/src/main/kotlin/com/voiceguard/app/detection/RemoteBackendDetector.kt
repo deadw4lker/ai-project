@@ -1,7 +1,7 @@
 package com.voiceguard.app.detection
 
+import com.voiceguard.app.security.SecurityUtils
 import java.io.IOException
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
@@ -9,7 +9,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
@@ -29,11 +28,8 @@ private data class AnalyzeApiResponse(
  */
 class RemoteBackendDetector(
   private val serverUrlProvider: () -> String,
-  private val client: OkHttpClient = OkHttpClient.Builder()
-    .connectTimeout(10, TimeUnit.SECONDS)
-    .readTimeout(25, TimeUnit.SECONDS)
-    .writeTimeout(25, TimeUnit.SECONDS)
-    .build()
+  private val requireHttpsProvider: () -> Boolean = { false },
+  private val certPinProvider: () -> String = { "" }
 ) : VoiceDeepfakeDetector {
 
   private val json = Json { ignoreUnknownKeys = true }
@@ -42,6 +38,11 @@ class RemoteBackendDetector(
     withContext(Dispatchers.IO) {
       runCatching {
         val baseUrl = normalizeBaseUrl(serverUrlProvider())
+        if (!SecurityUtils.isValidBackendUrl(baseUrl, requireHttpsProvider())) {
+          throw IllegalStateException("Backend URL must use HTTPS when HTTPS-only mode is enabled.")
+        }
+        val client = SecurityUtils.buildOkHttpClient(baseUrl, certPinProvider())
+
         val requestBody = MultipartBody.Builder()
           .setType(MultipartBody.FORM)
           .addFormDataPart(
@@ -82,6 +83,10 @@ class RemoteBackendDetector(
   suspend fun checkHealth(urlOverride: String? = null): Result<String> = withContext(Dispatchers.IO) {
     runCatching {
       val baseUrl = normalizeBaseUrl(urlOverride ?: serverUrlProvider())
+      if (!SecurityUtils.isValidBackendUrl(baseUrl, requireHttpsProvider())) {
+        throw IllegalStateException("Backend URL must use HTTPS when HTTPS-only mode is enabled.")
+      }
+      val client = SecurityUtils.buildOkHttpClient(baseUrl, certPinProvider())
       val request = Request.Builder().url("$baseUrl/health").get().build()
       client.newCall(request).execute().use { response ->
         val body = response.body?.string().orEmpty()

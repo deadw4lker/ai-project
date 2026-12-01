@@ -13,7 +13,24 @@ android {
     minSdk = 26
     targetSdk = 36
     versionCode = 1
-    versionName = "1.0"
+    versionName = "1.1.0"
+  }
+
+  flavorDimensions += "distribution"
+  productFlavors {
+    create("play") {
+      dimension = "distribution"
+      buildConfigField("Boolean", "ALLOW_DIRECT_SMS_RECEIVER", "false")
+      buildConfigField("Boolean", "ALLOW_HIGH_RISK_OVERLAY", "false")
+      buildConfigField("String", "DISTRIBUTION_CHANNEL", "\"play\"")
+    }
+    create("sideload") {
+      dimension = "distribution"
+      applicationIdSuffix = ".sideload"
+      buildConfigField("Boolean", "ALLOW_DIRECT_SMS_RECEIVER", "true")
+      buildConfigField("Boolean", "ALLOW_HIGH_RISK_OVERLAY", "true")
+      buildConfigField("String", "DISTRIBUTION_CHANNEL", "\"sideload\"")
+    }
   }
 
   buildTypes {
@@ -67,12 +84,15 @@ dependencies {
   // Networking & Serialization
   implementation(libs.okhttp)
   implementation(libs.kotlinx.serialization.json)
+  implementation(libs.libphonenumber)
 
-  // Persistence: Room + DataStore
+  // Persistence: Room + DataStore + DocumentFile + WorkManager
   implementation(libs.androidx.room.runtime)
   implementation(libs.androidx.room.ktx)
   ksp(libs.androidx.room.compiler)
   implementation(libs.androidx.datastore.preferences)
+  implementation(libs.androidx.documentfile)
+  implementation(libs.androidx.work.runtime.ktx)
 
   // Tooling
   debugImplementation(libs.androidx.compose.ui.tooling)

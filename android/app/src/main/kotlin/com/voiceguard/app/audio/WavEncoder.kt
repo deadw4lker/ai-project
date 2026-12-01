@@ -1,12 +1,17 @@
 package com.voiceguard.app.audio
 
-import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.min
 
 object WavEncoder {
   const val SAMPLE_RATE_HZ = 16_000
+  const val STREAM_WINDOW_SECONDS = 3
+  const val STREAM_HOP_SECONDS = 1
+  const val STREAM_WINDOW_SAMPLES = SAMPLE_RATE_HZ * STREAM_WINDOW_SECONDS
+  const val STREAM_HOP_SAMPLES = SAMPLE_RATE_HZ * STREAM_HOP_SECONDS
+
+  // Legacy 5s constant kept for existing callers/tests
   const val CHUNK_DURATION_SECONDS = 5
   const val CHUNK_SAMPLE_COUNT = SAMPLE_RATE_HZ * CHUNK_DURATION_SECONDS
 
@@ -22,22 +27,19 @@ object WavEncoder {
     val totalSize = 44 + dataSize
     val buffer = ByteBuffer.allocate(totalSize).order(ByteOrder.LITTLE_ENDIAN)
 
-    // RIFF header
     buffer.put("RIFF".toByteArray(Charsets.US_ASCII))
     buffer.putInt(36 + dataSize)
     buffer.put("WAVE".toByteArray(Charsets.US_ASCII))
 
-    // fmt subchunk
     buffer.put("fmt ".toByteArray(Charsets.US_ASCII))
-    buffer.putInt(16) // PCM chunk size
-    buffer.putShort(1) // PCM format
-    buffer.putShort(1) // Mono
+    buffer.putInt(16)
+    buffer.putShort(1)
+    buffer.putShort(1)
     buffer.putInt(sampleRate)
     buffer.putInt(byteRate)
-    buffer.putShort(2) // Block align
-    buffer.putShort(16) // Bits per sample
+    buffer.putShort(2)
+    buffer.putShort(16)
 
-    // data subchunk
     buffer.put("data".toByteArray(Charsets.US_ASCII))
     buffer.putInt(dataSize)
     for (sample in samples) {
@@ -55,7 +57,7 @@ object WavEncoder {
     val header = ByteBuffer.wrap(wavBytes).order(ByteOrder.LITTLE_ENDIAN)
     val riff = ByteArray(4).also { header.get(it) }
     if (String(riff, Charsets.US_ASCII) != "RIFF") return null
-    header.int // file size
+    header.int
     val wave = ByteArray(4).also { header.get(it) }
     if (String(wave, Charsets.US_ASCII) != "WAVE") return null
 
@@ -78,8 +80,8 @@ object WavEncoder {
           audioFormat = header.short.toInt() and 0xFFFF
           channels = header.short.toInt() and 0xFFFF
           sampleRate = header.int
-          header.int // byteRate
-          header.short // blockAlign
+          header.int
+          header.short
           bitsPerSample = header.short.toInt() and 0xFFFF
           val extra = chunkSize - 16
           if (extra > 0) header.position(header.position() + extra)
@@ -122,7 +124,7 @@ object WavEncoder {
   }
 
   /**
-   * Splits a 16 kHz mono sample array into 5-second WAV byte chunks.
+   * Splits a 16 kHz mono sample array into non-overlapping WAV byte chunks.
    */
   fun splitIntoWavChunks(
     mono16kSamples: ShortArray,
@@ -134,13 +136,34 @@ object WavEncoder {
     while (offset < mono16kSamples.size) {
       val end = min(offset + chunkSampleCount, mono16kSamples.size)
       val slice = mono16kSamples.copyOfRange(offset, end)
-      // Skip tiny trailing fragments < 0.4s unless it is the only chunk
       if (slice.size >= SAMPLE_RATE_HZ / 2 || chunks.isEmpty()) {
         chunks.add(encodePcm16MonoWav(slice, SAMPLE_RATE_HZ))
       }
       offset = end
     }
     return chunks
+  }
+
+  /**
+   * Splits a 16 kHz mono sample array into sliding PCM16 windows (default 3s window, 1s hop)
+   * so AudioFileDecoder feeds the exact same windowing pipeline as live streaming.
+   */
+  fun splitIntoSlidingPcmWindows(
+    mono16kSamples: ShortArray,
+    windowSamples: Int = STREAM_WINDOW_SAMPLES,
+    hopSamples: Int = STREAM_HOP_SAMPLES
+  ): List<ShortArray> {
+    if (mono16kSamples.isEmpty()) return emptyList()
+    if (mono16kSamples.size <= windowSamples) {
+      return listOf(mono16kSamples)
+    }
+    val windows = mutableListOf<ShortArray>()
+    var offset = 0
+    while (offset + windowSamples <= mono16kSamples.size) {
+      windows.add(mono16kSamples.copyOfRange(offset, offset + windowSamples))
+      offset += hopSamples
+    }
+    return windows
   }
 
   fun resampleLinear(
@@ -161,18 +184,5 @@ object WavEncoder {
       output[i] = interp.toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
     }
     return output
-  }
-
-  fun combineShortBuffers(chunks: List<ShortArray>): ShortArray {
-    val out = ByteArrayOutputStream()
-    val total = chunks.sumOf { it.size }
-    val result = ShortArray(total)
-    var pos = 0
-    for (c in chunks) {
-      c.copyInto(result, pos)
-      pos += c.size
-    }
-    out.close()
-    return result
   }
 }
