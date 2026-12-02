@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">VoiceGuard</string>
+    <string name="live_listen_channel_name">VoiceGuard Live Monitoring</string>
+    <string name="live_listen_channel_description">Shows when VoiceGuard is actively analyzing speakerphone audio for deepfake or scam patterns.</string>
+</resources>

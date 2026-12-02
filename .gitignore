@@ -1,0 +1,26 @@
+# Build & APK outputs
+dist/
+*.apk
+*.aab
+*.ap_
+
+# Android / Gradle
+android/.gradle/
+android/local.properties
+android/**/build/
+android/.idea/
+android/*.iml
+
+# Python & ONNX model weights (too large for GitHub)
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+models/
+*.onnx
+
+# OS / Editor
+.DS_Store
+Thumbs.db

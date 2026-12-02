@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="database" path="voiceguard.db" />
+        <exclude domain="database" path="voiceguard.db-wal" />
+        <exclude domain="database" path="voiceguard.db-shm" />
+        <exclude domain="file" path="datastore/voiceguard_prefs.preferences_pb" />
+        <exclude domain="file" path="recordings" />
+        <exclude domain="sharedpref" path="." />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="database" path="voiceguard.db" />
+        <exclude domain="file" path="recordings" />
+    </device-transfer>
+</data-extraction-rules>

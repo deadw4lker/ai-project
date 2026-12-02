@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Shield -->
+    <path
+        android:fillColor="#CD3B28"
+        android:pathData="M54,26 L78,35 V54 C78,67 68,77 54,83 C40,77 30,67 30,54 V35 Z" />
+
+    <!-- Voice pulse -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M41,55 L47,55 L51,44 L57,67 L61,52 L67,52"
+        android:strokeColor="#FFFBF4"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+
+    <!-- Signal dot -->
+    <path
+        android:fillColor="#E8892B"
+        android:pathData="M76,33 m-6.5,0 a6.5,6.5 0 1,1 13,0 a6.5,6.5 0 1,1 -13,0"
+        android:strokeColor="#16405C"
+        android:strokeWidth="2.4" />
+</vector>
